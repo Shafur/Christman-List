@@ -7,11 +7,15 @@ process.env.OWNER_KEY ??= 'local-editor';
 process.env.SHOPPER_KEY ??= 'local-shopper';
 const db = new DatabaseSync('christmas.sqlite');
 db.exec(schema);
+if (!db.prepare('PRAGMA table_info(gifts)').all().some(column => column.name === 'undo_hash')) {
+  db.exec("ALTER TABLE gifts ADD COLUMN undo_hash TEXT NOT NULL DEFAULT ''");
+}
 const api = handler((sql, args = []) => db.prepare(sql.replace(/\$\d+/g, '?')).all(...args));
 const assets = new Map([
-  ['/', ['index.html', 'text/html']], ['/owner', ['index.html', 'text/html']],
-  ['/shop', ['index.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
-  ['/style.css', ['style.css', 'text/css']]
+  ['/', ['index.html', 'text/html']], ['/owner', ['list.html', 'text/html']],
+  ['/shop', ['list.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
+  ['/style.css', ['style.css', 'text/css']],
+  ['/welcome.js', ['welcome.js', 'text/javascript']]
 ]);
 createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
@@ -29,5 +33,6 @@ createServer(async (req, res) => {
   const asset = assets.get(pathname);
   if (!asset) return res.writeHead(404).end();
   const content = await readFile(new URL('./public/' + asset[0], import.meta.url));
+  res.setHeader('Cache-Control', 'no-store');
   res.writeHead(200, {'Content-Type': asset[1] + '; charset=utf-8'}).end(content);
 }).listen(4173, '127.0.0.1', () => console.log('http://127.0.0.1:4173/owner'));

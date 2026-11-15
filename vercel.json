@@ -1,1 +1,14 @@
-{"framework":null,"outputDirectory":"public","rewrites":[{"source":"/owner","destination":"/index.html"},{"source":"/shop","destination":"/index.html"}]}
+{
+  "framework": null,
+  "outputDirectory": "public",
+  "rewrites": [
+    {
+      "source": "/owner",
+      "destination": "/list.html"
+    },
+    {
+      "source": "/shop",
+      "destination": "/list.html"
+    }
+  ]
+}

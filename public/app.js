@@ -3,8 +3,9 @@ const owner = location.pathname === '/owner';
 const mode = owner ? 'owner' : 'shop';
 const storage = 'christmas-' + mode;
 const sharedKey = new URLSearchParams(location.hash.slice(1)).get('key');
-let key = sharedKey || sessionStorage.getItem(storage) || '';
-if (sharedKey) {
+let key = owner ? '' : sharedKey || sessionStorage.getItem(storage) || '';
+if (owner) sessionStorage.removeItem(storage);
+if (sharedKey && !owner) {
   sessionStorage.setItem(storage, sharedKey);
   history.replaceState(null, '', location.pathname);
 }
@@ -39,6 +40,47 @@ function action(label, callback, secondary = false) {
     finally { button.disabled = false; }
   };
   return button;
+}
+
+const receiptKey = 'christmas-purchase-receipts';
+let receipts = [];
+if (!owner) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(receiptKey) || '[]');
+    if (Array.isArray(saved)) receipts = saved.filter(r => typeof r.id === 'string' && typeof r.title === 'string' && /^[a-f0-9]{64}$/.test(r.token));
+  } catch {}
+}
+function saveReceipts() {
+  try { localStorage.setItem(receiptKey, JSON.stringify(receipts)); return true; }
+  catch { return false; }
+}
+function showReceipts() {
+  if (owner) return;
+  const section = $('#purchases');
+  section.hidden = !receipts.length;
+  $('#purchase-items').replaceChildren(...receipts.map(receipt => {
+    const row = document.createElement('div');
+    row.className = 'purchase-receipt';
+    const title = document.createElement('p');
+    title.textContent = receipt.title;
+    row.append(title, action('Undo purchase', async () => {
+      try {
+        await api({action: 'undo', id: receipt.id, undoToken: receipt.token});
+      } catch (error) {
+        if (error.status !== 409) throw error;
+        receipts = receipts.filter(r => r.token !== receipt.token);
+        saveReceipts();
+        showReceipts();
+        await load(error.message);
+        return;
+      }
+      receipts = receipts.filter(r => r.token !== receipt.token);
+      saveReceipts();
+      showReceipts();
+      await load('Purchase undone. The gift is available again.');
+    }, true));
+    return row;
+  }));
 }
 
 const previewCache = new Map();
@@ -130,8 +172,12 @@ function card(gift) {
     controls.append(action('Mark as purchased', async () => {
       if (!confirm('Mark ' + gift.title + ' as purchased?')) return;
       try {
-        await api({action: 'buy', id: gift.id});
-        await load('Marked as purchased. Thank you!');
+        const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+        await api({action: 'buy', id: gift.id, undoToken: token});
+        receipts.push({id: gift.id, title: gift.title, token});
+        const persisted = saveReceipts();
+        showReceipts();
+        await load(persisted ? 'Marked as purchased. You can undo it below.' : 'Marked as purchased. Undo is available below until you leave this page; this browser could not save it.');
       } catch (error) {
         if (error.status !== 409) throw error;
         await load(error.message);
@@ -145,7 +191,7 @@ function card(gift) {
 
 async function load(message = '') {
   const version = ++loadVersion;
-  if (!key) {
+  if (owner && !key) {
     $('#unlock').hidden = !owner;
     status(owner ? '' : 'Open the full shopper link you were sent.');
     return;
@@ -157,6 +203,7 @@ async function load(message = '') {
     $('#tools').hidden = !owner;
     $('#my-list').hidden = !owner;
     $('#list').replaceChildren(...gifts.map(card));
+    showReceipts();
     status(message || (gifts.length ? '' : owner ? 'Add your first gift to start your list.' : 'There are no available gifts right now.'));
   } catch (error) {
     if (version !== loadVersion) return;
@@ -236,7 +283,7 @@ async function compress(file) {
 $('#unlock').onsubmit = async event => {
   event.preventDefault();
   key = $('#key').value.trim();
-  sessionStorage.setItem(storage, key);
+  $('#key').value = '';
   await load();
 };
 for (const choice of document.querySelectorAll('[data-kind]')) {
@@ -247,10 +294,7 @@ for (const choice of document.querySelectorAll('[data-kind]')) {
 }
 $('#cancel').onclick = () => dialog.close();
 $('#share').onclick = async () => {
-  const secret = prompt('Enter the shopper key from your setup.');
-  if (!secret?.trim()) return;
-  const url = new URL('/shop', location.origin);
-  url.hash = new URLSearchParams({key: secret.trim()});
+  const url = new URL('/', location.origin);
   try { await navigator.clipboard.writeText(url.href); status('Shopper link copied.'); }
   catch { prompt('Copy this shopper link', url.href); }
 };
@@ -279,5 +323,5 @@ form.onsubmit = async event => {
   finally { $('#save').disabled = $('#cancel').disabled = false; }
 };
 dialog.addEventListener('cancel', event => { if ($('#save').disabled) event.preventDefault(); });
-document.addEventListener('visibilitychange', () => { if (!owner && !document.hidden && key) load(); });
+document.addEventListener('visibilitychange', () => { if (!owner && !document.hidden) load(); });
 load();

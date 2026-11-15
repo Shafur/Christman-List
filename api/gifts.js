@@ -1,5 +1,5 @@
 
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual, createHash } from 'node:crypto';
 
 export const schema = `CREATE TABLE IF NOT EXISTS gifts (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, notes TEXT NOT NULL,
@@ -11,7 +11,7 @@ async function postgres(sql, args) {
   if (!process.env.DATABASE_URL) throw new Error('Missing database connection');
   const {Pool} = await import('pg');
   pool ??= new Pool({connectionString: process.env.DATABASE_URL, max: 3});
-  ready ??= pool.query(schema).catch(error => { ready = undefined; throw error; });
+  ready ??= pool.query(schema + "; ALTER TABLE gifts ADD COLUMN IF NOT EXISTS undo_hash TEXT NOT NULL DEFAULT ''").catch(error => { ready = undefined; throw error; });
   await ready;
   return (await pool.query(sql, args)).rows;
 }
@@ -47,7 +47,7 @@ export function handler(query = postgres) {
     const mode = new URL(req.url, 'http://localhost').searchParams.get('mode');
     const owner = mode === 'owner';
     if (!owner && mode !== 'shop') return send(400, {error: 'Invalid view.'});
-    if (!authorized(req.headers.authorization, owner ? process.env.OWNER_KEY : process.env.SHOPPER_KEY)) {
+    if (owner && !authorized(req.headers.authorization, process.env.OWNER_KEY)) {
       return send(401, {error: owner ? 'Check your editor key.' : 'Open the full shopper link you were sent.'});
     }
     try {
@@ -57,9 +57,17 @@ export function handler(query = postgres) {
         return send(200, {gifts});
       }
       if (req.method !== 'POST') return send(405, {error: 'Unsupported request.'});
-      const { action, id, title, url, notes, photo } = req.body ?? {};
-      if (!owner && action === 'buy' && typeof id === 'string') {
-        const updated = await query('UPDATE gifts SET bought = 1 WHERE id = $1 AND bought = 0 RETURNING id', [id]);
+      const { action, id, title, url, notes, photo, undoToken } = req.body ?? {};
+      if (!owner && ['buy', 'undo'].includes(action) && typeof id === 'string') {
+        if (typeof undoToken !== 'string' || !/^[a-f0-9]{64}$/.test(undoToken)) {
+          return send(400, {error: 'Refresh the page and try again.'});
+        }
+        const hash = createHash('sha256').update(undoToken).digest('hex');
+        if (action === 'undo') {
+          const updated = await query("UPDATE gifts SET bought = 0, undo_hash = '' WHERE id = $1 AND bought = 1 AND undo_hash = $2 RETURNING id", [id, hash]);
+          return updated.length ? send(200, {}) : send(409, {error: 'This purchase can no longer be undone from this device.'});
+        }
+        const updated = await query('UPDATE gifts SET bought = 1, undo_hash = $1 WHERE id = $2 AND bought = 0 RETURNING id', [hash, id]);
         return updated.length ? send(200, {}) : send(409, {error: 'That gift is no longer available.'});
       }
       if (!owner) return send(403, {error: 'Editor access is required.'});
