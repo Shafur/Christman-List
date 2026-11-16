@@ -49,10 +49,10 @@ function renderLists(lists) {
     heading.textContent = list.name;
     const pending = Number(list.token_expires) > Date.now();
     const state = document.createElement('p');
-    state.textContent = pending ? 'One-time link pending' : list.active ? 'Active' : 'Awaiting setup';
+    state.textContent = pending ? 'One-time link pending' : list.linked ? 'Google account connected' : 'Google account needed';
     const actions = document.createElement('div');
     actions.className = 'actions';
-    actions.append(actionButton(list.active ? 'Create reset link' : 'Create new invite link', async () => {
+    actions.append(actionButton(list.linked ? 'Create relink link' : 'Create connection link', async () => {
       const {token} = await request({action: 'renew', slug: list.slug}, true);
       showLink(token, list.slug);
       await refresh();
@@ -123,17 +123,13 @@ if (setup) {
   setup.onsubmit = event => {
     event.preventDefault();
     run(event.submitter, async () => {
-      const key = setup.elements.key.value;
-      if (key !== setup.elements.confirmation.value) throw new Error('Enter the same password in both fields.');
-      const {slug} = await request({action: 'set-key', token, key});
-      history.replaceState(null, '', location.pathname);
-      setup.reset();
-      setup.hidden = true;
-      const link = $('#open-editor');
-      link.href = '/owner?list=' + encodeURIComponent(slug);
-      link.hidden = false;
-      link.focus();
-      status('Your password is ready.');
+      const response = await fetch('/api/oauth', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({action: 'start', invite: token})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Sign-in is unavailable.');
+      location.assign(data.url);
     });
   };
 }

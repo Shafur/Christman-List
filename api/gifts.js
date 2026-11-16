@@ -1,6 +1,7 @@
 
 import { randomUUID, createHash } from 'node:crypto';
-import { listSchema, findList, editorAuthorized, handleLists } from '../lib/lists.js';
+import { listSchema, findList, handleLists } from '../lib/lists.js';
+import { authSchema, editorIdentity } from '../lib/google-auth.js';
 
 export const schema = `CREATE TABLE IF NOT EXISTS gifts (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, notes TEXT NOT NULL,
@@ -8,14 +9,16 @@ export const schema = `CREATE TABLE IF NOT EXISTS gifts (
 )`;
 let pool;
 let ready;
-async function postgres(sql, args) {
+export async function postgres(sql, args) {
   if (!process.env.DATABASE_URL) throw new Error('Missing database connection');
   const {Pool} = await import('pg');
   pool ??= new Pool({connectionString: process.env.DATABASE_URL, max: 3});
   ready ??= pool.query('SELECT pg_advisory_xact_lock(12703481); ' + schema + `; ALTER TABLE gifts
     ADD COLUMN IF NOT EXISTS undo_hash TEXT NOT NULL DEFAULT '',
     ADD COLUMN IF NOT EXISTS list_slug TEXT NOT NULL DEFAULT 'kristian',
-    ADD COLUMN IF NOT EXISTS repeatable INTEGER NOT NULL DEFAULT 0; ` + listSchema).catch(error => { ready = undefined; throw error; });
+    ADD COLUMN IF NOT EXISTS repeatable INTEGER NOT NULL DEFAULT 0; ` + listSchema +
+    '; ALTER TABLE christmas_lists ADD COLUMN IF NOT EXISTS google_sub TEXT; ' + authSchema)
+    .catch(error => { ready = undefined; throw error; });
   await ready;
   return (await pool.query(sql, args)).rows;
 }
@@ -43,16 +46,21 @@ export function handler(query = postgres) {
     }
     const params = new URL(req.url, 'http://localhost').searchParams;
     const mode = params.get('mode');
-    const list = params.get('list') ?? 'kristian';
     const owner = mode === 'owner';
     try {
       if (mode === 'lists') return await handleLists(req, send, query, params);
       if (!owner && mode !== 'shop') return send(400, {error: 'Invalid view.'});
-      const selected = await findList(query, list);
-      if (!selected) return send(404, {error: 'Christmas list not found.'});
-      if (owner && !await editorAuthorized(req.headers.authorization, selected, list)) {
-        return send(401, {error: 'Check your password.'});
+      const requested = params.get('list');
+      const identity = owner ? await editorIdentity(req, query) : null;
+      if (owner && !identity) return send(401, {error: 'Sign in with Google to open your editor.'});
+      if (owner && requested !== null && requested !== identity.slug) {
+        return send(403, {error: 'This account can only edit its own list.'});
       }
+      if (owner && req.method === 'POST' && !req.headers['content-type']?.startsWith('application/json')) {
+        return send(415, {error: 'Expected a JSON request.'});
+      }
+      const list = identity?.slug ?? requested ?? 'kristian';
+      if (!owner && !await findList(query, list)) return send(404, {error: 'Christmas list not found.'});
       if (req.method === 'GET') {
         const filter = owner ? '' : ' AND bought = 0';
         const gifts = await query('SELECT id, title, url, notes, photo, repeatable FROM gifts WHERE list_slug = $1' + filter + ' ORDER BY created DESC, id', [list]);

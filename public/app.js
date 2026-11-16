@@ -1,22 +1,16 @@
 const $ = selector => document.querySelector(selector);
 const owner = location.pathname === '/owner';
 const mode = owner ? 'owner' : 'shop';
-const list = new URLSearchParams(location.search).get('list') ?? 'kristian';
-fetch('/api/gifts?mode=lists').then(async response => {
+let list = new URLSearchParams(location.search).get('list') ?? 'kristian';
+function showListTitle(name) {
+  document.title = $('h1').textContent = name + "'s Christmas List";
+}
+if (!owner) fetch('/api/gifts?mode=lists').then(async response => {
   if (!response.ok) return;
   const {lists} = await response.json();
   const selected = lists.find(entry => entry.slug === list);
-  if (selected) document.title = $('h1').textContent = selected.name + "'s Christmas List";
+  if (selected) showListTitle(selected.name);
 }).catch(() => {});
-$('#back-to-lists').href = owner ? '/?choose=owner' : '/';
-const storage = 'christmas-' + mode;
-const sharedKey = new URLSearchParams(location.hash.slice(1)).get('key');
-let key = owner ? '' : sharedKey || sessionStorage.getItem(storage) || '';
-if (owner) sessionStorage.removeItem(storage);
-if (sharedKey && !owner) {
-  sessionStorage.setItem(storage, sharedKey);
-  history.replaceState(null, '', location.pathname + location.search);
-}
 const dialog = $('#editor');
 const form = $('#gift');
 let current;
@@ -31,7 +25,7 @@ async function api(body) {
   const params = new URLSearchParams({mode, list});
   const response = await fetch('/api/gifts?' + params, {
     method: body ? 'POST' : 'GET',
-    headers: {Authorization: 'Bearer ' + key, ...(body && {'Content-Type': 'application/json'})},
+    headers: body ? {'Content-Type': 'application/json'} : {},
     body: body ? JSON.stringify(body) : undefined
   });
   const data = await response.json().catch(() => ({}));
@@ -206,15 +200,9 @@ function card(gift) {
 
 async function load(message = '') {
   const version = ++loadVersion;
-  if (owner && !key) {
-    $('#unlock').hidden = !owner;
-    status(owner ? '' : 'Open the full shopper link you were sent.');
-    return;
-  }
   try {
     const {gifts} = await api();
     if (version !== loadVersion) return;
-    $('#unlock').hidden = true;
     $('#tools').hidden = !owner;
     $('#my-list').hidden = !owner;
     $('#list').replaceChildren(...gifts.map(card));
@@ -222,9 +210,9 @@ async function load(message = '') {
     status(message || (gifts.length ? '' : owner ? 'Add your first gift to start your list.' : 'There are no available gifts right now.'));
   } catch (error) {
     if (version !== loadVersion) return;
-    if (error.status === 401) {
-      sessionStorage.removeItem(storage);
-      $('#unlock').hidden = !owner;
+    if (owner && [401, 403].includes(error.status)) {
+      $('#sign-in').hidden = false;
+      $('#sign-out').hidden = true;
       $('#tools').hidden = true;
       $('#my-list').hidden = true;
       $('#list').replaceChildren();
@@ -296,11 +284,53 @@ async function compress(file) {
   return encoded;
 }
 
-$('#unlock').onsubmit = async event => {
-  event.preventDefault();
-  key = $('#key').value.trim();
-  $('#key').value = '';
-  await load();
+async function accountRequest(body) {
+  const response = await fetch('/api/oauth', body ? {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  } : {});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Sign-in is unavailable.');
+  return data;
+}
+
+async function openEditor() {
+  $('#editor-account').hidden = false;
+  const messages = {
+    expired: 'That sign-in attempt expired. Please try again.',
+    cancelled: 'Google sign-in was cancelled.',
+    linked: 'That Google account already has a list. Reopen your invite and choose a different account.',
+    invite: 'That invite has expired or already been used. Ask for a new one.',
+    unlinked: 'This Google account has no list. Open your one-time invite to connect it.',
+    failed: 'Google sign-in failed. Please try again.'
+  };
+  try {
+    const {list: ownList} = await accountRequest();
+    if (ownList) {
+      list = ownList.slug;
+      showListTitle(ownList.name);
+      $('#intro').textContent = 'Welcome, ' + ownList.name + '!';
+      $('#sign-out').hidden = false;
+      await load();
+      return;
+    }
+    $('#sign-in').hidden = false;
+    const reason = new URLSearchParams(location.search).get('signin');
+    status(Object.hasOwn(messages, reason) ? messages[reason] : 'Sign in to edit your Christmas list.');
+  } catch (error) {
+    $('#sign-in').hidden = false;
+    status(error.message);
+  }
+}
+
+$('#sign-in').onclick = async () => {
+  $('#sign-in').disabled = true;
+  try { location.assign((await accountRequest({action: 'start'})).url); }
+  catch (error) { status(error.message); $('#sign-in').disabled = false; }
+};
+$('#sign-out').onclick = async () => {
+  $('#sign-out').disabled = true;
+  try { await accountRequest({action: 'logout'}); location.replace('/owner'); }
+  catch (error) { status(error.message); $('#sign-out').disabled = false; }
 };
 for (const choice of document.querySelectorAll('[data-kind]')) {
   choice.onclick = () => {
@@ -341,4 +371,5 @@ form.onsubmit = async event => {
 };
 dialog.addEventListener('cancel', event => { if ($('#save').disabled) event.preventDefault(); });
 document.addEventListener('visibilitychange', () => { if (!owner && !document.hidden) load(); });
-load();
+if (owner) openEditor();
+else load();
