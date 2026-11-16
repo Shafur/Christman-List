@@ -6,14 +6,19 @@
 </head><body>
 <header><span aria-hidden="true">✦</span><h1>Christmas List</h1><p id="intro"></p></header>
 <main>
+<nav class="list-navigation" aria-label="List navigation">
 <a class="secondary" id="back-to-lists" href="/">Back to Christmas Lists</a>
-<p id="status" role="status"></p>
 <div id="editor-account" class="actions" hidden>
 <button id="sign-in" type="button" hidden>Sign in with Google</button>
-<button id="sign-out" class="secondary" type="button" hidden>Sign out</button>
 <a class="secondary" href="/manage.html">Manage lists</a>
+<button id="sign-out" class="secondary" type="button" hidden>Sign out</button>
 </div>
-<div id="tools" class="actions" hidden><details id="add-menu"><summary>＋ Add an item</summary><div class="choices"><button type="button" data-kind="link">Add link</button><button type="button" data-kind="photo">Add photo</button><button type="button" data-kind="note">Add note</button></div></details><button class="secondary" id="share">Copy shopper link</button></div>
+</nav>
+<p id="status" role="status"></p>
+<div id="tools" class="actions" role="group" aria-label="List actions" hidden>
+<details id="add-menu"><summary>＋ Add an item</summary><div class="choices"><button type="button" data-kind="link">Add link</button><button type="button" data-kind="photo">Add photo</button><button type="button" data-kind="note">Add note</button></div></details>
+<button class="secondary" id="share" type="button">Share Christmas List</button>
+</div>
 <h2 id="my-list" hidden>My List</h2>
 <section id="list" aria-label="Gifts"></section>
 <section id="purchases" hidden aria-labelledby="purchases-heading">
