@@ -24,7 +24,7 @@ let pendingPhotos = [];
 let photoRequired = false;
 const picker = form.elements.photo;
 let loadVersion = 0;
-$('#intro').textContent = owner ? '' : 'Mark a gift purchased after you buy it.';
+$('#intro').textContent = owner ? '' : 'If a gift has a purchase button, use it after you buy the gift.';
 const status = message => { $('#status').textContent = message; };
 
 async function api(body) {
@@ -162,6 +162,12 @@ function card(gift) {
     notes.textContent = gift.notes;
     details.append(notes);
   }
+  if (gift.repeatable) {
+    const availability = document.createElement('p');
+    availability.className = 'product-source';
+    availability.textContent = 'Available for more than one shopper';
+    details.append(availability);
+  }
   const controls = document.createElement('div');
   controls.className = 'actions';
   const link = document.createElement('a');
@@ -177,7 +183,7 @@ function card(gift) {
       await api({action: 'remove', id: gift.id});
       await load('Gift removed.');
     }, true));
-  } else {
+  } else if (!gift.repeatable) {
     controls.append(action('Mark as purchased', async () => {
       if (!confirm('Mark ' + gift.title + ' as purchased?')) return;
       try {
@@ -241,6 +247,7 @@ function edit(gift, kind) {
     form.elements[field].required = kind === type && field !== 'photo';
   }
   $('#remove-photo').hidden = !gift?.photo;
+  form.elements.repeatable.checked = Boolean(gift?.repeatable);
   for (const field of ['title', 'url', 'notes']) form.elements[field].value = gift?.[field] ?? '';
   dialog.showModal();
 }
@@ -323,7 +330,7 @@ form.onsubmit = async event => {
       for (const file of files) photos.push(await compress(file));
       photo = photos.length ? JSON.stringify(photos) : '';
     }
-    await api({action: 'save', id: current?.id, title: data.get('title'), url: data.get('url'), notes: data.get('notes'), photo});
+    await api({action: 'save', id: current?.id, title: data.get('title'), url: data.get('url'), notes: data.get('notes'), photo, repeatable: form.elements.repeatable.checked});
     dialog.close();
     await load('Item saved to My List.');
   } catch (error) {

@@ -14,7 +14,8 @@ async function postgres(sql, args) {
   pool ??= new Pool({connectionString: process.env.DATABASE_URL, max: 3});
   ready ??= pool.query('SELECT pg_advisory_xact_lock(12703481); ' + schema + `; ALTER TABLE gifts
     ADD COLUMN IF NOT EXISTS undo_hash TEXT NOT NULL DEFAULT '',
-    ADD COLUMN IF NOT EXISTS list_slug TEXT NOT NULL DEFAULT 'kristian'; ` + listSchema).catch(error => { ready = undefined; throw error; });
+    ADD COLUMN IF NOT EXISTS list_slug TEXT NOT NULL DEFAULT 'kristian',
+    ADD COLUMN IF NOT EXISTS repeatable INTEGER NOT NULL DEFAULT 0; ` + listSchema).catch(error => { ready = undefined; throw error; });
   await ready;
   return (await pool.query(sql, args)).rows;
 }
@@ -54,11 +55,11 @@ export function handler(query = postgres) {
       }
       if (req.method === 'GET') {
         const filter = owner ? '' : ' AND bought = 0';
-        const gifts = await query('SELECT id, title, url, notes, photo FROM gifts WHERE list_slug = $1' + filter + ' ORDER BY created DESC, id', [list]);
+        const gifts = await query('SELECT id, title, url, notes, photo, repeatable FROM gifts WHERE list_slug = $1' + filter + ' ORDER BY created DESC, id', [list]);
         return send(200, {gifts});
       }
       if (req.method !== 'POST') return send(405, {error: 'Unsupported request.'});
-      const { action, id, title, url, notes, photo, undoToken } = req.body ?? {};
+      const { action, id, title, url, notes, photo, undoToken, repeatable } = req.body ?? {};
       if (!owner && ['buy', 'undo'].includes(action) && typeof id === 'string') {
         if (typeof undoToken !== 'string' || !/^[a-f0-9]{64}$/.test(undoToken)) {
           return send(400, {error: 'Refresh the page and try again.'});
@@ -68,7 +69,7 @@ export function handler(query = postgres) {
           const updated = await query("UPDATE gifts SET bought = 0, undo_hash = '' WHERE id = $1 AND bought = 1 AND undo_hash = $2 AND list_slug = $3 RETURNING id", [id, hash, list]);
           return updated.length ? send(200, {}) : send(409, {error: 'This purchase can no longer be undone from this device.'});
         }
-        const updated = await query('UPDATE gifts SET bought = 1, undo_hash = $1 WHERE id = $2 AND bought = 0 AND list_slug = $3 RETURNING id', [hash, id, list]);
+        const updated = await query('UPDATE gifts SET bought = 1, undo_hash = $1 WHERE id = $2 AND bought = 0 AND list_slug = $3 AND repeatable = 0 RETURNING id', [hash, id, list]);
         return updated.length ? send(200, {}) : send(409, {error: 'That gift is no longer available.'});
       }
       if (!owner) return send(403, {error: 'Editor access is required.'});
@@ -78,7 +79,7 @@ export function handler(query = postgres) {
       }
       if (action !== 'save' || typeof title !== 'string' || !title.trim() || title.length > 120 ||
           typeof notes !== 'string' || notes.length > 2000 || typeof url !== 'string' || url.length > 2048 ||
-          !validPhotos(photo)) {
+          !validPhotos(photo) || (repeatable !== undefined && typeof repeatable !== 'boolean')) {
         return send(400, {error: 'Check the gift name, link, notes, and photo.'});
       }
       let productUrl = '';
@@ -91,13 +92,17 @@ export function handler(query = postgres) {
         productUrl = link.href;
       }
       if (!id && !productUrl && !notes.trim() && !photo) return send(400, {error: 'Add a link, photo, or note.'});
+      const repeatableFlag = repeatable === undefined ? null : Number(repeatable);
       if (typeof id === 'string' && id) {
-        const updated = await query('UPDATE gifts SET title = $1, url = $2, notes = $3, photo = COALESCE($4, photo) WHERE id = $5 AND list_slug = $6 RETURNING id',
-          [title.trim(), productUrl, notes.trim(), photo ?? null, id, list]);
+        const updated = await query(`UPDATE gifts SET title = $1, url = $2, notes = $3, photo = COALESCE($4, photo),
+          repeatable = COALESCE($5, repeatable), bought = CASE WHEN $5 = 1 THEN 0 ELSE bought END,
+          undo_hash = CASE WHEN $5 = 1 THEN '' ELSE undo_hash END
+          WHERE id = $6 AND list_slug = $7 RETURNING id`,
+          [title.trim(), productUrl, notes.trim(), photo ?? null, repeatableFlag, id, list]);
         if (!updated.length) return send(404, {error: 'That gift was removed.'});
       } else {
-        await query('INSERT INTO gifts (id, title, url, notes, photo, created, list_slug) VALUES ($1, $2, $3, $4, $5, $6, $7)',
-          [randomUUID(), title.trim(), productUrl, notes.trim(), photo ?? '', Date.now(), list]);
+        await query('INSERT INTO gifts (id, title, url, notes, photo, created, list_slug, repeatable) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)',
+          [randomUUID(), title.trim(), productUrl, notes.trim(), photo ?? '', Date.now(), list, repeatableFlag ?? 0]);
       }
       return send(200, {});
     } catch (error) {

@@ -16,7 +16,17 @@ if (!columns.includes('undo_hash')) {
 if (!columns.includes('list_slug')) {
   db.exec("ALTER TABLE gifts ADD COLUMN list_slug TEXT NOT NULL DEFAULT 'kristian'");
 }
-const api = handler((sql, args = []) => db.prepare(sql.replace(/\$\d+/g, '?')).all(...args));
+if (!columns.includes('repeatable')) {
+  db.exec('ALTER TABLE gifts ADD COLUMN repeatable INTEGER NOT NULL DEFAULT 0');
+}
+const api = handler((sql, args = []) => {
+  const bindings = [];
+  const statement = sql.replace(/\$(\d+)/g, (_, number) => {
+    bindings.push(args[Number(number) - 1]);
+    return '?';
+  });
+  return db.prepare(statement).all(...bindings);
+});
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/owner', ['list.html', 'text/html']],
   ['/shop', ['list.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
