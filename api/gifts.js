@@ -1,5 +1,6 @@
 
-import { randomUUID, timingSafeEqual, createHash } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { listSchema, findList, editorAuthorized, handleLists } from '../lib/lists.js';
 
 export const schema = `CREATE TABLE IF NOT EXISTS gifts (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, notes TEXT NOT NULL,
@@ -11,16 +12,11 @@ async function postgres(sql, args) {
   if (!process.env.DATABASE_URL) throw new Error('Missing database connection');
   const {Pool} = await import('pg');
   pool ??= new Pool({connectionString: process.env.DATABASE_URL, max: 3});
-  ready ??= pool.query(schema + "; ALTER TABLE gifts ADD COLUMN IF NOT EXISTS undo_hash TEXT NOT NULL DEFAULT ''").catch(error => { ready = undefined; throw error; });
+  ready ??= pool.query('SELECT pg_advisory_xact_lock(12703481); ' + schema + `; ALTER TABLE gifts
+    ADD COLUMN IF NOT EXISTS undo_hash TEXT NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS list_slug TEXT NOT NULL DEFAULT 'kristian'; ` + listSchema).catch(error => { ready = undefined; throw error; });
   await ready;
   return (await pool.query(sql, args)).rows;
-}
-
-function authorized(header, key) {
-  if (!key || typeof header !== 'string') return false;
-  const received = Buffer.from(header);
-  const expected = Buffer.from('Bearer ' + key);
-  return received.length === expected.length && timingSafeEqual(received, expected);
 }
 
 function validPhotos(value) {
@@ -44,16 +40,21 @@ export function handler(query = postgres) {
       res.statusCode = code;
       res.end(JSON.stringify(data));
     }
-    const mode = new URL(req.url, 'http://localhost').searchParams.get('mode');
+    const params = new URL(req.url, 'http://localhost').searchParams;
+    const mode = params.get('mode');
+    const list = params.get('list') ?? 'kristian';
     const owner = mode === 'owner';
-    if (!owner && mode !== 'shop') return send(400, {error: 'Invalid view.'});
-    if (owner && !authorized(req.headers.authorization, process.env.OWNER_KEY)) {
-      return send(401, {error: owner ? 'Check your editor key.' : 'Open the full shopper link you were sent.'});
-    }
     try {
+      if (mode === 'lists') return await handleLists(req, send, query, params);
+      if (!owner && mode !== 'shop') return send(400, {error: 'Invalid view.'});
+      const selected = await findList(query, list);
+      if (!selected) return send(404, {error: 'Christmas list not found.'});
+      if (owner && !await editorAuthorized(req.headers.authorization, selected, list)) {
+        return send(401, {error: 'Check your editor key.'});
+      }
       if (req.method === 'GET') {
-        const filter = owner ? '' : ' WHERE bought = 0';
-        const gifts = await query('SELECT id, title, url, notes, photo FROM gifts' + filter + ' ORDER BY created DESC, id');
+        const filter = owner ? '' : ' AND bought = 0';
+        const gifts = await query('SELECT id, title, url, notes, photo FROM gifts WHERE list_slug = $1' + filter + ' ORDER BY created DESC, id', [list]);
         return send(200, {gifts});
       }
       if (req.method !== 'POST') return send(405, {error: 'Unsupported request.'});
@@ -64,15 +65,15 @@ export function handler(query = postgres) {
         }
         const hash = createHash('sha256').update(undoToken).digest('hex');
         if (action === 'undo') {
-          const updated = await query("UPDATE gifts SET bought = 0, undo_hash = '' WHERE id = $1 AND bought = 1 AND undo_hash = $2 RETURNING id", [id, hash]);
+          const updated = await query("UPDATE gifts SET bought = 0, undo_hash = '' WHERE id = $1 AND bought = 1 AND undo_hash = $2 AND list_slug = $3 RETURNING id", [id, hash, list]);
           return updated.length ? send(200, {}) : send(409, {error: 'This purchase can no longer be undone from this device.'});
         }
-        const updated = await query('UPDATE gifts SET bought = 1, undo_hash = $1 WHERE id = $2 AND bought = 0 RETURNING id', [hash, id]);
+        const updated = await query('UPDATE gifts SET bought = 1, undo_hash = $1 WHERE id = $2 AND bought = 0 AND list_slug = $3 RETURNING id', [hash, id, list]);
         return updated.length ? send(200, {}) : send(409, {error: 'That gift is no longer available.'});
       }
       if (!owner) return send(403, {error: 'Editor access is required.'});
       if (action === 'remove' && typeof id === 'string') {
-        await query('DELETE FROM gifts WHERE id = $1', [id]);
+        await query('DELETE FROM gifts WHERE id = $1 AND list_slug = $2', [id, list]);
         return send(200, {});
       }
       if (action !== 'save' || typeof title !== 'string' || !title.trim() || title.length > 120 ||
@@ -91,12 +92,12 @@ export function handler(query = postgres) {
       }
       if (!id && !productUrl && !notes.trim() && !photo) return send(400, {error: 'Add a link, photo, or note.'});
       if (typeof id === 'string' && id) {
-        const updated = await query('UPDATE gifts SET title = $1, url = $2, notes = $3, photo = COALESCE($4, photo) WHERE id = $5 RETURNING id',
-          [title.trim(), productUrl, notes.trim(), photo ?? null, id]);
+        const updated = await query('UPDATE gifts SET title = $1, url = $2, notes = $3, photo = COALESCE($4, photo) WHERE id = $5 AND list_slug = $6 RETURNING id',
+          [title.trim(), productUrl, notes.trim(), photo ?? null, id, list]);
         if (!updated.length) return send(404, {error: 'That gift was removed.'});
       } else {
-        await query('INSERT INTO gifts (id, title, url, notes, photo, created) VALUES ($1, $2, $3, $4, $5, $6)',
-          [randomUUID(), title.trim(), productUrl, notes.trim(), photo ?? '', Date.now()]);
+        await query('INSERT INTO gifts (id, title, url, notes, photo, created, list_slug) VALUES ($1, $2, $3, $4, $5, $6, $7)',
+          [randomUUID(), title.trim(), productUrl, notes.trim(), photo ?? '', Date.now(), list]);
       }
       return send(200, {});
     } catch (error) {

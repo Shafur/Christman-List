@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer">
+<title>Manage Christmas Lists</title><link rel="stylesheet" href="/style.css">
+<script type="module" src="/lists.js"></script>
+</head>
+<body>
+<header><h1>Manage Christmas Lists</h1></header>
+<main>
+<a class="secondary" href="/">Back to Christmas Lists</a>
+<p id="status" role="status"></p>
+<form id="admin-login">
+<label>Admin key<input name="key" type="password" autocomplete="current-password" required></label>
+<button>Open list management</button>
+</form>
+<section id="management" hidden>
+<form id="invite">
+<label>Name<input name="name" autocomplete="off" maxlength="60" required></label>
+<button>Create invite link</button>
+</form>
+<section id="generated" hidden>
+<p>Share this link privately. It expires in 24 hours and can be used once.</p>
+<label>One-time link<input id="generated-link" readonly></label>
+<button id="copy-link" type="button">Copy link</button>
+</section>
+<h2>Lists</h2>
+<div id="managed-lists"></div>
+</section>
+</main>
+</body>
+</html>

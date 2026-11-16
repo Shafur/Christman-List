@@ -2,19 +2,28 @@ import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { readFile } from 'node:fs/promises';
 import { handler, schema } from './api/gifts.js';
+import { listSchema } from './lib/lists.js';
 
 process.env.OWNER_KEY ??= 'local-editor';
 process.env.SHOPPER_KEY ??= 'local-shopper';
 const db = new DatabaseSync('christmas.sqlite');
 db.exec(schema);
-if (!db.prepare('PRAGMA table_info(gifts)').all().some(column => column.name === 'undo_hash')) {
+db.exec(listSchema);
+const columns = db.prepare('PRAGMA table_info(gifts)').all().map(column => column.name);
+if (!columns.includes('undo_hash')) {
   db.exec("ALTER TABLE gifts ADD COLUMN undo_hash TEXT NOT NULL DEFAULT ''");
+}
+if (!columns.includes('list_slug')) {
+  db.exec("ALTER TABLE gifts ADD COLUMN list_slug TEXT NOT NULL DEFAULT 'kristian'");
 }
 const api = handler((sql, args = []) => db.prepare(sql.replace(/\$\d+/g, '?')).all(...args));
 const assets = new Map([
   ['/', ['index.html', 'text/html']], ['/owner', ['list.html', 'text/html']],
   ['/shop', ['list.html', 'text/html']], ['/app.js', ['app.js', 'text/javascript']],
   ['/style.css', ['style.css', 'text/css']],
+  ['/manage.html', ['manage.html', 'text/html']],
+  ['/setup.html', ['setup.html', 'text/html']],
+  ['/lists.js', ['lists.js', 'text/javascript']],
   ['/welcome.js', ['welcome.js', 'text/javascript']]
 ]);
 createServer(async (req, res) => {

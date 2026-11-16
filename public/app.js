@@ -1,13 +1,21 @@
 const $ = selector => document.querySelector(selector);
 const owner = location.pathname === '/owner';
 const mode = owner ? 'owner' : 'shop';
+const list = new URLSearchParams(location.search).get('list') ?? 'kristian';
+fetch('/api/gifts?mode=lists').then(async response => {
+  if (!response.ok) return;
+  const {lists} = await response.json();
+  const selected = lists.find(entry => entry.slug === list);
+  if (selected) document.title = $('h1').textContent = selected.name + "'s Christmas List";
+}).catch(() => {});
+$('#back-to-lists').href = owner ? '/?choose=owner' : '/';
 const storage = 'christmas-' + mode;
 const sharedKey = new URLSearchParams(location.hash.slice(1)).get('key');
 let key = owner ? '' : sharedKey || sessionStorage.getItem(storage) || '';
 if (owner) sessionStorage.removeItem(storage);
 if (sharedKey && !owner) {
   sessionStorage.setItem(storage, sharedKey);
-  history.replaceState(null, '', location.pathname);
+  history.replaceState(null, '', location.pathname + location.search);
 }
 const dialog = $('#editor');
 const form = $('#gift');
@@ -20,7 +28,8 @@ $('#intro').textContent = owner ? '' : 'Mark a gift purchased after you buy it.'
 const status = message => { $('#status').textContent = message; };
 
 async function api(body) {
-  const response = await fetch('/api/gifts?mode=' + mode, {
+  const params = new URLSearchParams({mode, list});
+  const response = await fetch('/api/gifts?' + params, {
     method: body ? 'POST' : 'GET',
     headers: {Authorization: 'Bearer ' + key, ...(body && {'Content-Type': 'application/json'})},
     body: body ? JSON.stringify(body) : undefined
@@ -42,7 +51,7 @@ function action(label, callback, secondary = false) {
   return button;
 }
 
-const receiptKey = 'christmas-purchase-receipts';
+const receiptKey = list === 'kristian' ? 'christmas-purchase-receipts' : 'christmas-purchase-receipts-' + list;
 let receipts = [];
 if (!owner) {
   try {
@@ -294,7 +303,8 @@ for (const choice of document.querySelectorAll('[data-kind]')) {
 }
 $('#cancel').onclick = () => dialog.close();
 $('#share').onclick = async () => {
-  const url = new URL('/', location.origin);
+  const url = new URL('/shop', location.origin);
+  url.searchParams.set('list', list);
   try { await navigator.clipboard.writeText(url.href); status('Shopper link copied.'); }
   catch { prompt('Copy this shopper link', url.href); }
 };
