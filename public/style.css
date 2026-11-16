@@ -79,6 +79,12 @@ button, a, summary { min-height:48px; }
 .home .welcome { padding-top:8px; padding-bottom:100px; }
 .home .welcome > p { background:transparent; }
 .home .welcome nav { margin:24px 0; }
+.home .list-search { display:grid; gap:8px; max-width:360px; margin:24px auto 0; text-align:left; color:#fff8e8; font-size:18px; }
+.home .list-search input { min-height:46px; background:#fff8e8; color:#20382e; }
+@media (min-width:760px) {
+  .home .welcome .many-lists { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .home .many-lists .welcome-button { font-size:clamp(20px,2.5vw,25px); overflow-wrap:anywhere; }
+}
 .home .welcome-button { background:#a32f3c; border:2px solid #e6b97a; box-shadow:0 5px 18px #071d2140; border-radius:16px; }
 .home .welcome-button:hover { background:#85232e; }
 .home .welcome-button.secondary { background:#fff8e8; color:#20382e; border-color:#e6d6b7; }

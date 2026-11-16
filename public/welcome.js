@@ -1,17 +1,35 @@
 const opening = document.querySelector('#christmas-opening');
 const choices = document.querySelector('.list-choices');
 const listStatus = document.querySelector('#list-status');
+const search = document.querySelector('#list-search');
 fetch('/api/gifts?mode=lists').then(async response => {
   if (!response.ok) throw new Error('Unable to load lists');
   const {lists} = await response.json();
-  choices.replaceChildren(...lists.map(({slug, name}) => {
+  const entries = lists.map(({slug, name}) => {
     const link = document.createElement('a');
     link.className = 'welcome-button';
     link.href = '/shop?list=' + encodeURIComponent(slug);
     link.textContent = name + "'s Christmas List";
-    return link;
-  }));
-  listStatus.hidden = true;
+    return {link, name: name.toLocaleLowerCase()};
+  });
+  choices.replaceChildren(...entries.map(({link}) => link));
+  function filterLists() {
+    const term = search.value.trim().toLocaleLowerCase();
+    let matches = 0;
+    for (const {link, name} of entries) {
+      link.hidden = !name.includes(term);
+      if (!link.hidden) matches++;
+    }
+    listStatus.textContent = matches ? '' : 'No lists match your search.';
+  }
+  if (entries.length > 4) {
+    search.closest('label').hidden = false;
+    choices.classList.add('many-lists');
+    search.addEventListener('input', filterLists);
+    filterLists();
+  } else {
+    listStatus.textContent = entries.length ? '' : 'No lists are available yet.';
+  }
 }).catch(() => {
   listStatus.textContent = 'The lists could not be loaded. Refresh to try again.';
 });

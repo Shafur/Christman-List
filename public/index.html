@@ -11,7 +11,10 @@
 <header><div class="christmas-lights" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><span aria-hidden="true">&#10022;</span><p class="season-greeting">Merry Christmas</p><h1>Christmas Lists</h1></header>
 <main class="welcome">
 <p>Which list would you like to view?</p>
-<nav class="list-choices" aria-label="Christmas lists"></nav>
+<label class="list-search" hidden>Search by name
+<input id="list-search" type="search" autocomplete="off" aria-controls="list-choices">
+</label>
+<nav id="list-choices" class="list-choices" aria-label="Christmas lists"></nav>
 <p id="list-status" role="status">Loading lists…</p>
 <p class="editor-hint"><a class="secondary" href="/owner">Open editor</a></p>
 </main>
