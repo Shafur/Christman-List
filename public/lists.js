@@ -124,7 +124,7 @@ if (setup) {
     event.preventDefault();
     run(event.submitter, async () => {
       const key = setup.elements.key.value;
-      if (key !== setup.elements.confirmation.value) throw new Error('Enter the same key in both fields.');
+      if (key !== setup.elements.confirmation.value) throw new Error('Enter the same password in both fields.');
       const {slug} = await request({action: 'set-key', token, key});
       history.replaceState(null, '', location.pathname);
       setup.reset();
@@ -133,7 +133,7 @@ if (setup) {
       link.href = '/owner?list=' + encodeURIComponent(slug);
       link.hidden = false;
       link.focus();
-      status('Your editor key is ready.');
+      status('Your password is ready.');
     });
   };
 }

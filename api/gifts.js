@@ -50,7 +50,7 @@ export function handler(query = postgres) {
       const selected = await findList(query, list);
       if (!selected) return send(404, {error: 'Christmas list not found.'});
       if (owner && !await editorAuthorized(req.headers.authorization, selected, list)) {
-        return send(401, {error: 'Check your editor key.'});
+        return send(401, {error: 'Check your password.'});
       }
       if (req.method === 'GET') {
         const filter = owner ? '' : ' AND bought = 0';
